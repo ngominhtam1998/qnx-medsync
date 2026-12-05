@@ -1,0 +1,96 @@
+# QNX-MedSync — IEC 62304 Class C Least-Privilege QNX Neutrino 8.0 Security Policy
+#
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ngo Minh Tam
+#
+# Security Architecture:
+#   - rt_servo_t:        Hard-RT 1 kHz surgical virtual fixture & solenoid supervisor
+#                        (SCHED_FIFO priority 60, mlockall, exclusive /dev/med_interlock)
+#   - rt_sensor_t:       Zero-copy MsgSendv sensor aggregator (6-DOF encoder, PIP, IV, ECG)
+#   - rt_interlock_t:    Hardware solenoid / ventilator relief valve resource manager
+#   - bedside_ui_t:      Unprivileged clinical touchscreen monitor (priority 12, read-only)
+#   - hospital_hl7_t:    Untrusted hospital EHR / HL7-FHIR network ingest (priority 12)
+#
+# Non-Negotiable Isolation Invariants:
+#   1. Neither bedside_ui_t nor hospital_hl7_t can open /dev/med_interlock.
+#   2. Neither bedside_ui_t nor hospital_hl7_t can acquire PROCMGR_AID_PRIORITY > 15.
+#   3. Neither bedside_ui_t nor hospital_hl7_t can attach to rt_servo_t control channel.
+
+# Declare security types
+type rt_servo_t;
+type rt_sensor_t;
+type rt_interlock_t;
+type bedside_ui_t;
+type hospital_hl7_t;
+
+# Path-based automatic start types for QNX IFS binaries
+start_type /proc/boot/medsync_rt_loop       rt_servo_t;
+start_type /proc/boot/medsync_sensor_hub    rt_sensor_t;
+start_type /proc/boot/medsync_interlock_rm  rt_interlock_t;
+start_type /proc/boot/medsync_ui_bridge     bedside_ui_t;
+start_type /proc/boot/medsync_hl7_gateway   hospital_hl7_t;
+
+# -------------------------------------------------------------------------
+# 1. Hard-RT Hardware Solenoid Resource Manager (/dev/med_interlock)
+# -------------------------------------------------------------------------
+allow_attach rt_interlock_t /dev/med_interlock;
+allow rt_interlock_t self:ability {
+    PROCMGR_AID_PATHSPACE:public
+    PROCMGR_AID_IO:public
+    PROCMGR_AID_MEM_LOCK:public
+    PROCMGR_AID_PRIORITY:60-63
+};
+
+# -------------------------------------------------------------------------
+# 2. Hard-RT 1 kHz Surgical Force-Barrier & ICU Supervisor (rt_servo_t)
+# -------------------------------------------------------------------------
+allow_attach rt_servo_t /dev/medsync/rt_ctrl;
+allow_attach rt_servo_t /dev/medsync/telemetry_ro;
+
+# Exclusive write access from rt_servo_t to hardware solenoid & relief interlock
+allow rt_servo_t rt_interlock_t:channel connect;
+allow rt_servo_t /dev/med_interlock:file { read write };
+
+allow rt_servo_t self:ability {
+    PROCMGR_AID_MEM_LOCK:public
+    PROCMGR_AID_IO:public
+    PROCMGR_AID_PRIORITY:55-62
+    PROCMGR_AID_CLOCKPERIOD:public
+    PROCMGR_AID_INTERRUPT:public
+    PROCMGR_AID_PATHSPACE:public
+};
+
+# -------------------------------------------------------------------------
+# 3. Multi-Sensor Scatter-Gather Aggregator (rt_sensor_t)
+# -------------------------------------------------------------------------
+allow rt_sensor_t rt_servo_t:channel connect;
+allow rt_sensor_t /dev/medsync/rt_ctrl:file { read write };
+allow rt_sensor_t self:ability {
+    PROCMGR_AID_MEM_LOCK:public
+    PROCMGR_AID_PRIORITY:50-58
+};
+
+# -------------------------------------------------------------------------
+# 4. Isolated Bedside Monitor UI (bedside_ui_t — Strictly Read-Only, Prio <= 14)
+# -------------------------------------------------------------------------
+allow bedside_ui_t /dev/medsync/telemetry_ro:file { read };
+allow bedside_ui_t self:ability {
+    PROCMGR_AID_PRIORITY:1-14
+};
+# EXPLICITLY DENIED (by default-deny secpol):
+#   - NO access to /dev/med_interlock
+#   - NO access to /dev/medsync/rt_ctrl
+#   - NO PROCMGR_AID_IO, NO PROCMGR_AID_INTERRUPT, NO priority >= 15
+
+# -------------------------------------------------------------------------
+# 5. Untrusted Hospital HL7/FHIR Network Gateway (hospital_hl7_t — Sandboxed)
+# -------------------------------------------------------------------------
+allow hospital_hl7_t /dev/medsync/telemetry_ro:file { read };
+allow hospital_hl7_t self:ability {
+    PROCMGR_AID_PRIORITY:1-12
+};
+# EXPLICITLY DENIED (by default-deny secpol):
+#   - NO access to /dev/med_interlock
+#   - NO access to /dev/medsync/rt_ctrl
+#   - NO connect permission to rt_servo_t or rt_interlock_t channels
+#   - Capped at priority 12 so network/HL7 flood storms CANNOT preempt rt_servo_t (prio 60)

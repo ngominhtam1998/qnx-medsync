@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QNX-MedSync | IEC 62304 Class C Surgical Robotics &amp; ICU Hard-RT Supervisor</title>
+  <meta name="description" content="IEC 62304 Class C Hard-Real-Time 1 kHz Surgical Robotics Force-Barrier &amp; Closed-Loop ICU Infusion/Ventilator Supervisor on QNX Neutrino 8.0." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23041118'/%3E%3Cpath d='M4 17h6l3-8 3.5 14 3-9 2.5 3H28' fill='none' stroke='%2310B981' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24' cy='8' r='2.5' fill='%2322D3EE'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="or-shell">
+    <!-- Top Clinical Monitor Header -->
+    <header class="or-header">
+      <div class="brand-cluster">
+        <div class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+            <rect x="2" y="2" width="28" height="28" rx="6" stroke="#22D3EE" stroke-width="1.8" fill="#071F2C" />
+            <path d="M5 17H10.5L13 10.5L16.2 22.5L19.4 14L21.5 17H27" stroke="#10B981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="24" cy="8" r="2.2" fill="#F43F5E" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1>QNX-MedSync</h1>
+            <span class="chip chip-teal">QNX NEUTRINO 8.0</span>
+            <span class="chip chip-cyan">IEC 62304 CLASS C</span>
+            <span class="chip chip-emerald">1 kHz HARD-RT</span>
+          </div>
+          <p class="brand-sub">6-DOF Surgical Haptic Force-Barrier &amp; Closed-Loop ICU Ventilator / Infusion Supervisor</p>
+        </div>
+      </div>
+
+      <div class="header-status">
+        <div id="alarmBanner" class="alarm-banner alarm-nominal" role="status" aria-live="polite">
+          <span class="alarm-dot"></span>
+          <span id="alarmBannerLabel">IEC 60601-1-8: NOMINAL</span>
+          <span id="alarmBannerMeta" class="alarm-meta">0 DEADLINE MISSES</span>
+        </div>
+        <div class="header-actions">
+          <span id="crcBadge" class="crc-pill" title="Bit-exact IEEE CRC-32 trajectory digest matching MSVC C11">CRC32: 0x13572468</span>
+          <button id="downloadReportBtn" class="btn btn-outline" type="button">Export IEC 62304 JSON</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 5 Clinical & Robotics Scenarios Selector -->
+    <nav class="scenario-strip" aria-label="Clinical and surgical fault scenarios">
+      <button class="scen-btn active" data-scen="0" type="button">
+        <span class="scen-title">1. Nominal OR + ICU</span>
+        <span class="scen-tag">1 kHz &le; 14 &mu;s</span>
+      </button>
+      <button class="scen-btn" data-scen="1" type="button">
+        <span class="scen-title">2. Force Barrier</span>
+        <span class="scen-tag">&lt; 500 &mu;s Clamp</span>
+      </button>
+      <button class="scen-btn" data-scen="2" type="button">
+        <span class="scen-title">3. ICU Barotrauma</span>
+        <span class="scen-tag">&gt; 35 cmH2O Relief</span>
+      </button>
+      <button class="scen-btn" data-scen="3" type="button">
+        <span class="scen-title">4. IV Occlusion</span>
+        <span class="scen-tag">&gt; 120 kPa Anti-Bolus</span>
+      </button>
+      <button class="scen-btn" data-scen="4" type="button">
+        <span class="scen-title">5. HL7 Storm Iso</span>
+        <span class="scen-tag">Prio 60 vs 12 &middot; 0 Miss</span>
+      </button>
+    </nav>
+
+    <!-- Main Operating Room Split Workspace -->
+    <main class="or-workspace">
+      <!-- Left: Dual-Canvas Surgical & 1 kHz Biomedical Oscilloscope -->
+      <section class="monitor-column">
+        <!-- Top Canvas: 2D Surgical Anatomical Virtual Fixture -->
+        <div class="panel canvas-panel">
+          <div class="panel-head">
+            <div class="panel-title-group">
+              <span class="panel-led led-cyan"></span>
+              <h2>6-DOF Virtual Fixture &amp; Force-Barrier</h2>
+            </div>
+            <div class="panel-badges">
+              <span id="scenarioSummaryBadge" class="mini-pill">Laparoscopic Arterial Dissection Envelope</span>
+              <span id="solenoidPill" class="mini-pill pill-ok">SOLENOID: ARMED</span>
+            </div>
+          </div>
+          <div class="canvas-wrap canvas-wrap-top">
+            <canvas id="surgicalCanvas" width="820" height="274" aria-label="Surgical robotic virtual fixture force barrier map"></canvas>
+          </div>
+        </div>
+
+        <!-- Bottom Canvas: Synchronized 1 kHz Medical Waveform Oscilloscope -->
+        <div class="panel canvas-panel">
+          <div class="panel-head">
+            <div class="panel-title-group">
+              <span class="panel-led led-emerald"></span>
+              <h2>1 kHz Biomedical &amp; QNX ClockCycles() Scope</h2>
+            </div>
+            <div class="scope-legend">
+              <span class="leg leg-ecg">ECG/SpO2</span>
+              <span class="leg leg-air">Airway cmH2O</span>
+              <span class="leg leg-force">Tip Force N</span>
+              <span class="leg leg-jit">QNX Jitter &mu;s</span>
+            </div>
+          </div>
+          <div class="canvas-wrap canvas-wrap-bottom">
+            <canvas id="scopeCanvas" width="820" height="212" aria-label="1 kHz biomedical waveforms and QNX loop jitter oscilloscope"></canvas>
+          </div>
+
+          <!-- Transport & 1 ms Tick Scrubber -->
+          <div class="transport-bar">
+            <div class="transport-btns">
+              <button id="playPauseBtn" class="btn btn-primary" type="button">Pause</button>
+              <button id="stepBackBtn" class="btn btn-subtle" type="button">-1 ms</button>
+              <button id="stepFwdBtn" class="btn btn-subtle" type="button">+1 ms</button>
+              <button id="resetBtn" class="btn btn-subtle" type="button">Reset</button>
+            </div>
+            <div class="scrubber-wrap">
+              <label for="tickScrubber" class="sr-only">1 ms tick scrubber</label>
+              <input id="tickScrubber" type="range" min="0" max="319" value="0" step="1" />
+            </div>
+            <div class="tick-readout">
+              <span id="tickLabel">t = 000 ms</span>
+              <span class="sep">|</span>
+              <span id="iovLabel">MsgSendv #001</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Biomedical Vitals, Interactive Limits & QNX Kernel Inspector -->
+      <aside class="telemetry-column">
+        <!-- 2x3 Vital & Safety Cards -->
+        <section class="vitals-grid" aria-label="Live clinical and real-time kernel telemetry">
+          <div class="vital-card card-ecg">
+            <div class="vital-label">CARDIAC / SpO2</div>
+            <div class="vital-main">
+              <span id="valHr" class="num-emerald">72</span><span class="unit">bpm</span>
+              <span class="v-div">/</span>
+              <span id="valSpo2" class="num-cyan">98.6</span><span class="unit">%</span>
+            </div>
+            <div id="subVitals" class="vital-sub">Sinus Rhythm &middot; Normoxemia</div>
+          </div>
+
+          <div class="vital-card card-force">
+            <div class="vital-label">SURGICAL TIP FORCE</div>
+            <div class="vital-main">
+              <span id="valForce" class="num-gold">1.22</span><span class="unit">N</span>
+              <span id="valForceCap" class="unit-muted">/ 2.50 N</span>
+            </div>
+            <div id="subTorque" class="vital-sub">Wrist 8.4 mN&middot;m &middot; Clr 7.2 mm</div>
+          </div>
+
+          <div class="vital-card card-airway">
+            <div class="vital-label">ICU VENTILATOR PIP</div>
+            <div class="vital-main">
+              <span id="valAirway" class="num-sky">21.5</span><span class="unit">cmH2O</span>
+            </div>
+            <div id="subAirway" class="vital-sub">PEEP 6.5 &middot; Vt 465 mL &middot; Valve CLOSED</div>
+          </div>
+
+          <div class="vital-card card-infusion">
+            <div class="vital-label">SMART INFUSION IV</div>
+            <div class="vital-main">
+              <span id="valInfusionP" class="num-cyan">31.0</span><span class="unit">kPa</span>
+            </div>
+            <div id="subInfusion" class="vital-sub">12.0 mL/hr &middot; Air 0 &mu;L</div>
+          </div>
+
+          <div class="vital-card card-qnx">
+            <div class="vital-label">QNX ClockCycles() JITTER</div>
+            <div class="vital-main">
+              <span id="valJitter" class="num-emerald">8.4</span><span class="unit">&mu;s</span>
+            </div>
+            <div id="subJitter" class="vital-sub">Max 13.5 &mu;s &middot; 0 Deadline Misses</div>
+          </div>
+
+          <div class="vital-card card-interlock">
+            <div class="vital-label">INTERLOCK / HL7 ISO</div>
+            <div class="vital-main">
+              <span id="valLatency" class="num-gold">STANDBY</span>
+            </div>
+            <div id="subHl7" class="vital-sub">HL7 Load 9% &middot; Shed 0 pkts</div>
+          </div>
+        </section>
+
+        <!-- Interactive Safety Limits & Fault Injector -->
+        <section class="panel controls-panel">
+          <div class="panel-head compact-head">
+            <div class="panel-title-group">
+              <span class="panel-led led-gold"></span>
+              <h2>Safety Envelope &amp; Fault Injector</h2>
+            </div>
+            <span id="activeFaultsBadge" class="mini-pill pill-ok">FAULTS: NONE</span>
+          </div>
+
+          <div class="controls-body">
+            <div class="slider-row">
+              <div class="slider-meta">
+                <label for="forceSlider">Tissue Force Barrier Limit</label>
+                <strong id="forceSliderVal" class="mono-val">2.50 N</strong>
+              </div>
+              <input id="forceSlider" type="range" min="1500" max="4000" step="50" value="2500" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-meta">
+                <label for="pipSlider">Max Airway PIP Ceiling</label>
+                <strong id="pipSliderVal" class="mono-val">35.0 cmH2O</strong>
+              </div>
+              <input id="pipSlider" type="range" min="280" max="420" step="5" value="350" />
+            </div>
+
+            <div class="fault-injector-row">
+              <div class="injector-copy">
+                <strong>Manual Clinical Fault Injector</strong>
+                <span>Trigger simultaneous boundary breach, barotrauma &amp; IV occlusion</span>
+              </div>
+              <label class="toggle-switch">
+                <input id="faultToggle" type="checkbox" />
+                <span class="toggle-track">
+                  <span class="toggle-thumb"></span>
+                </span>
+                <span id="faultToggleText" class="toggle-label">OFF</span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- Live QNX 8.0 C99 / secpol / mkifs Kernel Inspector -->
+        <section class="panel inspector-panel">
+          <div class="panel-head compact-head">
+            <div class="panel-title-group">
+              <span class="panel-led led-cyan"></span>
+              <h2>QNX 8.0 Inspector</h2>
+            </div>
+            <div class="tab-group" role="tablist" aria-label="QNX kernel source tabs">
+              <button class="tab-btn active" data-tab="clockcycles" type="button" role="tab" aria-selected="true">ClockCycles</button>
+              <button class="tab-btn" data-tab="msgsendv" type="button" role="tab" aria-selected="false">MsgSendv</button>
+              <button class="tab-btn" data-tab="secpol" type="button" role="tab" aria-selected="false">.secpol</button>
+              <button class="tab-btn" data-tab="mkifs" type="button" role="tab" aria-selected="false">mkifs</button>
+            </div>
+          </div>
+          <div class="secpol-status-bar">
+            <span class="sec-allow">rt_servo_t (Prio 60) &rarr; /dev/med_interlock: ALLOW</span>
+            <span class="sec-deny">hospital_hl7_t (Prio 12) &rarr; DENIED</span>
+          </div>
+          <pre id="codeInspector" class="code-viewer"></pre>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

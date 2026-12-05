@@ -1,0 +1,59 @@
+# QNX-MedSync — QNX Neutrino 8.0 x86_64 Surgical Cart & ICU Host IFS Buildfile
+#
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ngo Minh Tam
+#
+# Target: x86_64 Surgical Console Cart / QEMU QNX 8.0 Reference Image
+# Build:  mkifs -v medsync_surgical_x86_64.build medsync_x86_64.ifs
+
+[virtual=x86_64,bios +compress] boot = {
+    startup-x86 -v -D 8250
+    PATH=/proc/boot:/bin:/usr/bin LD_LIBRARY_PATH=/proc/boot:/lib:/usr/lib procnto-smp-instr -v -d 0x001
+}
+
+[+script] startup-script = {
+    procmgr_symlink ../../proc/boot/libc.so.6 /usr/lib/ldqnx-64.so.2
+
+    display_msg "=============================================================="
+    display_msg " QNX-MedSync 8.0 | IEC 62304 Class C Surgical & ICU Supervisor"
+    display_msg " Target: x86_64 | 1 kHz Hard-RT | Priority Isolation Active"
+    display_msg "=============================================================="
+
+    # 1. Push compiled QNX 8.0 IEC 62304 least-privilege security policy
+    secpolpush -f /proc/boot/medsync_iec62304.secpol.bin
+    waitfor /dev/secpol 5
+
+    # 2. Launch hardware /dev/med_interlock solenoid driver (SCHED_FIFO prio 62)
+    on -p 62f -T rt_interlock_t /proc/boot/medsync_interlock_rm &
+    waitfor /dev/med_interlock 5
+
+    # 3. Launch hard-RT 1 kHz Surgical Force-Barrier & ICU Supervisor (SCHED_FIFO prio 60)
+    on -p 60f -T rt_servo_t /proc/boot/medsync_rt_loop 0 320000 &
+    waitfor /dev/medsync/telemetry_ro 5
+
+    # 4. Launch isolated Bedside UI Bridge (priority 12, read-only channel)
+    on -p 12r -T bedside_ui_t /proc/boot/medsync_ui_bridge --ro /dev/medsync/telemetry_ro &
+
+    # 5. Launch sandboxed Hospital HL7/FHIR Gateway (priority 12, storm-shed)
+    on -p 12r -T hospital_hl7_t /proc/boot/medsync_hl7_gateway --max-rate 100 &
+
+    display_msg "QNX-MedSync x86_64 surgical cart supervisor ONLINE."
+}
+
+[type=link] /bin/sh=/proc/boot/ksh
+[type=link] /dev/console=/dev/ser1
+
+# Core QNX Neutrino 8.0 shared libraries
+libc.so.6
+libsecpol.so.1
+libsocket.so.4
+
+# Compiled IEC 62304 Security Policy & Binaries
+[perms=0444] medsync_iec62304.secpol.bin=build/x86_64/medsync_iec62304.secpol.bin
+[perms=0555] /proc/boot/secpolpush=secpolpush
+[perms=0555] /proc/boot/on=on
+[perms=0555] /proc/boot/ksh=ksh
+[perms=0555] /proc/boot/medsync_rt_loop=build/x86_64/medsync_rt_loop
+[perms=0555] /proc/boot/medsync_interlock_rm=build/x86_64/medsync_rt_loop
+[perms=0555] /proc/boot/medsync_ui_bridge=build/x86_64/medsync_host_cli
+[perms=0555] /proc/boot/medsync_hl7_gateway=build/x86_64/medsync_host_cli

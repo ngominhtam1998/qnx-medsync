@@ -1,0 +1,13 @@
+# Build outputs & temporary render folders
+qnx-c/build/
+tmp_video/
+*.obj
+*.exe
+*.pdb
+*.wav
+video_raw.mp4
+media/*.mp4
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

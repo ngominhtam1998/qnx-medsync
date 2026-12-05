@@ -1,0 +1,60 @@
+# QNX-MedSync — QNX Neutrino 8.0 ARM64 (aarch64le) Surgical Robotics & ICU IFS Buildfile
+#
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ngo Minh Tam
+#
+# Target: ARM64 Medical Robotics Controller (e.g. Raspberry Pi 4B / i.MX8QM / Jetson Orin)
+# Build:  mkifs -v medsync_surgical_aarch64.build medsync_aarch64.ifs
+
+[image=0x80080000]
+[virtual=aarch64le,raw] boot = {
+    startup-bcm2711-rpi4 -v -D pl011
+    PATH=/proc/boot:/bin:/usr/bin LD_LIBRARY_PATH=/proc/boot:/lib:/usr/lib procnto-smp-instr -v -d 0x001
+}
+
+[+script] startup-script = {
+    procmgr_symlink ../../proc/boot/libc.so.6 /usr/lib/ldqnx-64.so.2
+
+    display_msg "=============================================================="
+    display_msg " QNX-MedSync 8.0 | IEC 62304 Class C Surgical & ICU Supervisor"
+    display_msg " Target: aarch64le | 1 kHz Hard-RT | Priority Isolation Active"
+    display_msg "=============================================================="
+
+    # 1. Load compiled IEC 62304 least-privilege QNX security policy before spawning services
+    secpolpush -f /proc/boot/medsync_iec62304.secpol.bin
+    waitfor /dev/secpol 5
+
+    # 2. Launch hardware /dev/med_interlock solenoid & ventilator relief driver (prio 62)
+    on -p 62f -T rt_interlock_t /proc/boot/medsync_interlock_rm &
+    waitfor /dev/med_interlock 5
+
+    # 3. Launch hard-RT 1 kHz Surgical Force-Barrier & ICU Supervisor (SCHED_FIFO prio 60)
+    on -p 60f -T rt_servo_t /proc/boot/medsync_rt_loop 0 320000 &
+    waitfor /dev/medsync/telemetry_ro 5
+
+    # 4. Launch isolated Bedside Monitor UI Bridge strictly capped at priority 12
+    on -p 12r -T bedside_ui_t /proc/boot/medsync_ui_bridge --ro /dev/medsync/telemetry_ro &
+
+    # 5. Launch sandboxed Hospital HL7/FHIR Gateway strictly capped at priority 12
+    on -p 12r -T hospital_hl7_t /proc/boot/medsync_hl7_gateway --max-rate 100 &
+
+    display_msg "QNX-MedSync aarch64le real-time clinical supervisor ONLINE."
+}
+
+[type=link] /bin/sh=/proc/boot/ksh
+[type=link] /dev/console=/dev/ser1
+
+# Core QNX Neutrino 8.0 libraries
+libc.so.6
+libsecpol.so.1
+libsocket.so.4
+
+# Compiled IEC 62304 Security Policy & Binaries
+[perms=0444] medsync_iec62304.secpol.bin=build/aarch64/medsync_iec62304.secpol.bin
+[perms=0555] /proc/boot/secpolpush=secpolpush
+[perms=0555] /proc/boot/on=on
+[perms=0555] /proc/boot/ksh=ksh
+[perms=0555] /proc/boot/medsync_rt_loop=build/aarch64/medsync_rt_loop
+[perms=0555] /proc/boot/medsync_interlock_rm=build/aarch64/medsync_rt_loop
+[perms=0555] /proc/boot/medsync_ui_bridge=build/aarch64/medsync_host_cli
+[perms=0555] /proc/boot/medsync_hl7_gateway=build/aarch64/medsync_host_cli
